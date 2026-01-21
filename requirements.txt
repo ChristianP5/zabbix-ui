@@ -1,0 +1,5 @@
+Flask==3.0.0
+google-cloud-spanner==3.40.1
+google-generativeai==0.8.0
+gunicorn==21.2.0
+Werkzeug==3.0.1

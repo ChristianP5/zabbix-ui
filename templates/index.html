@@ -1,0 +1,305 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>SpannerAgent - Zabbix Monitoring Dashboard</title>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Inter', sans-serif;
+            background: linear-gradient(135deg, #0f0c29 0%, #302b63 50%, #24243e 100%);
+            min-height: 100vh;
+            color: #fff;
+            display: flex;
+        }
+
+        .sidebar {
+            width: 280px;
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border-right: 1px solid rgba(255, 255, 255, 0.1);
+            padding: 30px 20px;
+            display: flex;
+            flex-direction: column;
+        }
+
+        .logo {
+            font-size: 28px;
+            font-weight: 700;
+            margin-bottom: 8px;
+            color: #8b7aff;
+            text-align: center;
+        }
+
+        .branding {
+            font-size: 13px;
+            color: rgba(255, 255, 255, 0.5);
+            margin-bottom: 40px;
+            text-align: center;
+        }
+
+        .nav-item {
+            padding: 14px 18px;
+            margin: 6px 0;
+            border-radius: 10px;
+            cursor: pointer;
+            transition: all 0.3s;
+            color: rgba(255, 255, 255, 0.7);
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            font-size: 15px;
+            font-weight: 500;
+        }
+
+        .nav-item:hover {
+            background: rgba(139, 122, 255, 0.2);
+            color: #fff;
+            transform: translateX(5px);
+        }
+
+        .nav-item.active {
+            background: rgba(139, 122, 255, 0.3);
+            color: #fff;
+            box-shadow: 0 4px 15px rgba(139, 122, 255, 0.3);
+        }
+
+        .main-content {
+            flex: 1;
+            padding: 40px;
+            overflow-y: auto;
+        }
+
+        .header {
+            margin-bottom: 40px;
+        }
+
+        .header h1 {
+            font-size: 36px;
+            margin-bottom: 12px;
+            font-weight: 700;
+        }
+
+        .header p {
+            color: rgba(255, 255, 255, 0.6);
+            font-size: 16px;
+        }
+
+        .cards {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+            gap: 28px;
+        }
+
+        .card {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 18px;
+            padding: 32px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+        }
+
+        .card:hover {
+            transform: translateY(-8px);
+            border-color: rgba(139, 122, 255, 0.5);
+            box-shadow: 0 15px 40px rgba(139, 122, 255, 0.3);
+            background: rgba(255, 255, 255, 0.08);
+        }
+
+        .card-icon {
+            font-size: 52px;
+            margin-bottom: 22px;
+            display: inline-block;
+        }
+
+        .card h3 {
+            font-size: 24px;
+            margin-bottom: 12px;
+            font-weight: 600;
+        }
+
+        .card p {
+            color: rgba(255, 255, 255, 0.6);
+            line-height: 1.7;
+            font-size: 14px;
+        }
+
+        .stats-box {
+            margin-top: auto;
+            padding: 20px;
+            background: rgba(139, 122, 255, 0.15);
+            border-radius: 12px;
+            border: 1px solid rgba(139, 122, 255, 0.3);
+        }
+
+        .stats-label {
+            font-size: 11px;
+            color: rgba(255, 255, 255, 0.5);
+            margin-bottom: 8px;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .stats-value {
+            font-size: 22px;
+            font-weight: 700;
+            margin-bottom: 12px;
+        }
+
+        .stats-item {
+            font-size: 11px;
+            color: rgba(255, 255, 255, 0.5);
+            margin-bottom: 4px;
+        }
+
+        .stats-number {
+            font-size: 20px;
+            font-weight: 600;
+            color: #ff6b6b;
+        }
+
+        /* Mobile Responsive */
+        @media (max-width: 1024px) {
+            .cards {
+                grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+                gap: 20px;
+            }
+        }
+
+        @media (max-width: 768px) {
+            body {
+                flex-direction: column;
+            }
+            
+            .sidebar {
+                width: 100%;
+                border-right: none;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+                padding: 20px;
+            }
+
+            .main-content {
+                padding: 24px;
+            }
+
+            .header h1 {
+                font-size: 28px;
+            }
+
+            .cards {
+                grid-template-columns: 1fr;
+                gap: 20px;
+            }
+
+            .card {
+                padding: 24px;
+            }
+
+            .stats-box {
+                margin-top: 30px;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .main-content {
+                padding: 20px;
+            }
+
+            .header h1 {
+                font-size: 24px;
+            }
+
+            .header p {
+                font-size: 14px;
+            }
+
+            .card h3 {
+                font-size: 20px;
+            }
+
+            .card p {
+                font-size: 13px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <div class="logo">🎯 SpannerAgent</div>
+        <div class="branding">@realsick</div>
+        
+        <div style="margin-top: 40px;">
+            <a href="/" class="nav-item active">
+                <span>🏠</span>
+                <span>Dashboard</span>
+            </a>
+            <a href="/performance" class="nav-item">
+                <span>📊</span>
+                <span>Performance History</span>
+            </a>
+            <a href="/network" class="nav-item">
+                <span>🌐</span>
+                <span>Network Topology</span>
+            </a>
+            <a href="/webhooks" class="nav-item">
+                <span>⚠️</span>
+                <span>Webhook Events</span>
+            </a>
+            <a href="/chatbot" class="nav-item">
+                <span>💬</span>
+                <span>AI Assistant</span>
+            </a>
+        </div>
+
+        <div class="stats-box">
+            <div class="stats-label">Quick Stats</div>
+            <div class="stats-value">TOTAL DATA</div>
+            <div class="stats-item">ACTIVE ALERTS</div>
+            <div class="stats-number">1</div>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <div class="header">
+            <h1>Welcome to SpannerAgent</h1>
+            <p>Your comprehensive Zabbix monitoring dashboard powered by Google Cloud Spanner</p>
+        </div>
+
+        <div class="cards">
+            <div class="card" onclick="window.location.href='/performance'">
+                <div class="card-icon">📊</div>
+                <h3>Performance History</h3>
+                <p>Monitor system performance metrics, queue statistics, and resource utilization across all Zabbix servers.</p>
+            </div>
+
+            <div class="card" onclick="window.location.href='/network'">
+                <div class="card-icon">🌐</div>
+                <h3>Network Topology</h3>
+                <p>Visualize network connections, latency metrics, and link status between hosts in your infrastructure.</p>
+            </div>
+
+            <div class="card" onclick="window.location.href='/webhooks'">
+                <div class="card-icon">⚠️</div>
+                <h3>Webhook Events</h3>
+                <p>Track and analyze webhook alert events with AI-powered root cause analysis and recommendations.</p>
+            </div>
+
+            <div class="card" onclick="window.location.href='/chatbot'">
+                <div class="card-icon">💬</div>
+                <h3>AI Assistant</h3>
+                <p>Tanyakan tentang alert, monitoring status, dan dapatkan insight dari Zabbix AI Assistant yang terhubung langsung dengan data real-time Anda.</p>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
