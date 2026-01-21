@@ -10,3 +10,4 @@ venv/
 README.md
 .DS_Store
 *.md
+.venv/

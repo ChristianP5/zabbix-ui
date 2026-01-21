@@ -4,6 +4,8 @@ import google.generativeai as genai
 import json
 import os
 
+from google.cloud import bigquery
+
 app = Flask(__name__)
 
 # GCP Spanner Configuration
@@ -15,6 +17,10 @@ DATABASE_ID = "zbx_metrics"
 spanner_client = spanner.Client(project=PROJECT_ID)
 instance = spanner_client.instance(INSTANCE_ID)
 database = instance.database(DATABASE_ID)
+
+# Initialize BigQuery Client
+bq_client = bigquery.Client(project=PROJECT_ID)
+
 
 # Configure Gemini AI
 GEMINI_API_KEY = os.environ.get('GEMINI_API_KEY', '')
@@ -71,13 +77,16 @@ def webhooks():
 @app.route('/performance')
 def performance():
     """Performance History page - uses PerformanceHistory table"""
+   
+
+    # Cloud Spanner Client version
     query = """
         SELECT host, item_name, value, clock_ts
         FROM PerformanceHistory
         ORDER BY clock_ts DESC
         LIMIT 100
     """
-    
+    """
     with database.snapshot() as snapshot:
         results = snapshot.execute_sql(query)
         data = []
@@ -88,13 +97,62 @@ def performance():
                 'value': row[2],
                 'clock_ts': row[3]
             })
+    """
+
+    # BigQuery Client version
+    try:
+        query = (
+            'SELECT '
+            'h.host AS host, '
+            'i.name AS item_name, '
+            'CAST(hi.value AS FLOAT64) AS value, '
+            'TIMESTAMP_SECONDS(hi.clock) AS clock_ts '
+            'FROM `zabbix-dev-5c68.zabbix.history` hi '
+            'JOIN `zabbix-dev-5c68.zabbix.items` i '
+            'ON hi.itemid = i.itemid '
+            'JOIN `zabbix-dev-5c68.zabbix.hosts` h '
+            'ON i.hostid = h.hostid '
+            'UNION ALL '
+            'SELECT '
+            'h.host AS host, '
+            'i.name AS item_name, '
+            'CAST(hu.value AS FLOAT64) AS value,'
+            'TIMESTAMP_SECONDS(hu.clock) AS clock_ts '
+            'FROM `zabbix-dev-5c68.zabbix.history_uint` hu '
+            'JOIN `zabbix-dev-5c68.zabbix.items` i '
+            'ON hu.itemid = i.itemid '
+            'JOIN `zabbix-dev-5c68.zabbix.hosts` h '
+            'ON i.hostid = h.hostid '
+            'LIMIT 100 '
+        )
+        query_job = bq_client.query(query)
+        results = query_job.result()
+
+        print("Query Finished!")
+        # print(results)
+
+        data = []
+        for row in results:
+            data.append({
+                'host': row.host,
+                'item_name': row.item_name,
+                'value': row.value,
+                'clock_ts': row.clock_ts
+            })
+
+        # print(data)
     
+    except Exception as e:
+        print("Error in /performance:")
+        print(e)
     return render_template('performance.html', data=data)
 
 @app.route('/network')
 def network():
     """Network Topology page - uses SysmapsLinksExpanded table"""
     try:
+        
+        # Cloud Spanner Client version
         query = """
             SELECT linkid, sysmapid, link_label, elementid1, host1, ip1, 
                    latency1_sec, latency1_ms, host1_problems, elementid2, host2, ip2,
@@ -102,7 +160,7 @@ def network():
             FROM SysmapsLinksExpanded
             LIMIT 100
         """
-        
+        """
         with database.snapshot() as snapshot:
             results = snapshot.execute_sql(query)
             data = []
@@ -127,7 +185,128 @@ def network():
                     'drawtype': row[16],
                     'color': row[17]
                 })
+        """
+
+        # BigQuery Client version
+        try:
+            query = (
+            '    WITH latency AS ( '
+            'SELECT '
+            '    itmp.hostid, '
+            '    hval.value AS latency_sec, '
+            '    hval.value * 1000 AS latency_ms, '
+            '    ROW_NUMBER() OVER (PARTITION BY itmp.hostid ORDER BY hval.clock DESC) AS rn '
+            'FROM `zabbix-dev-5c68.zabbix.items` itmp '
+            'JOIN `zabbix-dev-5c68.zabbix.history` hval '
+            '    ON hval.itemid = itmp.itemid '
+            "WHERE itmp.key_ LIKE '%icmppingsec%' "
+            '), '
+            'problems AS ( '
+            'SELECT '
+            '    itf.hostid, '
+            '    COUNT(*) AS problem_count '
+            'FROM `zabbix-dev-5c68.zabbix.problem` p '
+            'JOIN `zabbix-dev-5c68.zabbix.triggers` t '
+            '    ON t.triggerid = p.objectid '
+            'JOIN `zabbix-dev-5c68.zabbix.functions` f '
+            '    ON f.triggerid = t.triggerid '
+            'JOIN `zabbix-dev-5c68.zabbix.items` itf '
+            '    ON itf.itemid = f.itemid '
+            'WHERE p.r_eventid IS NULL AND t.value = 1 AND t.status = 0 '
+            'GROUP BY itf.hostid '
+            '), '
+            'link_triggers AS ( '
+            'SELECT '
+            '    lt.linkid, '
+            '    COUNT(p2.eventid) AS trigger_problems '
+            'FROM `zabbix-dev-5c68.zabbix.sysmaps_link_triggers` lt '
+            'JOIN `zabbix-dev-5c68.zabbix.triggers` t2 '
+            '    ON t2.triggerid = lt.triggerid '
+            'LEFT JOIN `zabbix-dev-5c68.zabbix.problem` p2 '
+            '    ON p2.objectid = t2.triggerid AND p2.r_eventid IS NULL '
+            'WHERE t2.value = 1 AND t2.status = 0 '
+            'GROUP BY lt.linkid '
+            ') '
+            'SELECT '
+            'CAST(l.linkid AS INT64) AS linkid, '
+            'CAST(l.sysmapid AS INT64) AS sysmapid, '
+            'l.label AS link_label, '
+            'CAST(e1.elementid AS INT64) AS elementid1, '
+            'h1.host AS host1, ' 
+            'hi1.ip AS ip1, '
+            'lh1.latency_sec AS latency1_sec, '
+            'lh1.latency_ms AS latency1_ms, '
+            'COALESCE(p1.problem_count, 0) AS host1_problems, '
+            'CAST(e2.elementid AS INT64) AS elementid2, '
+            'h2.host AS host2, '
+            'hi2.ip AS ip2, '
+            'lh2.latency_sec AS latency2_sec, '
+            'lh2.latency_ms AS latency2_ms, '
+            'COALESCE(p2.problem_count, 0) AS host2_problems, '
+            'COALESCE(lt.trigger_problems, 0) AS link_trigger_problems, '
+            'CAST(l.drawtype AS INT64) AS drawtype, '
+            'l.color AS color '
+            'FROM `zabbix-dev-5c68.zabbix.sysmaps_links` l '
+            'LEFT JOIN `zabbix-dev-5c68.zabbix.sysmaps_elements` e1 '
+            'ON l.selementid1 = e1.selementid '
+            'LEFT JOIN `zabbix-dev-5c68.zabbix.sysmaps_elements` e2 '
+            'ON l.selementid2 = e2.selementid '
+            'LEFT JOIN `zabbix-dev-5c68.zabbix.hosts` h1 '
+            'ON e1.elementtype = 0 AND e1.elementid = h1.hostid '
+            'LEFT JOIN `zabbix-dev-5c68.zabbix.hosts` h2 '
+            'ON e2.elementtype = 0 AND e2.elementid = h2.hostid '
+            'LEFT JOIN `zabbix-dev-5c68.zabbix.interface` hi1 '
+            'ON hi1.hostid = h1.hostid AND hi1.main = 1 '
+            'LEFT JOIN `zabbix-dev-5c68.zabbix.interface` hi2 ' 
+            'ON hi2.hostid = h2.hostid AND hi2.main = 1 '
+            'LEFT JOIN latency lh1 '
+            'ON lh1.hostid = h1.hostid AND lh1.rn = 1 '
+            'LEFT JOIN latency lh2 '
+            'ON lh2.hostid = h2.hostid AND lh2.rn = 1 '
+            'LEFT JOIN problems p1 '
+            'ON p1.hostid = h1.hostid '
+            'LEFT JOIN problems p2 '
+            'ON p2.hostid = h2.hostid '
+            'LEFT JOIN link_triggers lt ' 
+            'ON lt.linkid = l.linkid '
+            'WHERE l.sysmapid = 5 '
+            'LIMIT 100 '
+            )
+            query_job = bq_client.query(query)
+            results = query_job.result()
+
+            print("Query Finished!")
+            # print(results)
+
+            data = []
+            for row in results:
+                data.append({
+                    'linkid': row[0],
+                    'sysmapid': row[1],
+                    'link_label': row[2],
+                    'selementid1': row[3],
+                    'host1': row[4],
+                    'ip1': row[5],
+                    'latency1_sec': row[6],
+                    'latency1_ms': row[7],
+                    'host1_problems': row[8],
+                    'selementid2': row[9],
+                    'host2': row[10],
+                    'ip2': row[11],
+                    'latency2_sec': row[12],
+                    'latency2_ms': row[13],
+                    'host2_problems': row[14],
+                    'link_trigger_problems': row[15],
+                    'drawtype': row[16],
+                    'color': row[17]
+                })
+
+            # print(data)
         
+        except Exception as e:
+            print("Error in /network:")
+            print(e)
+
         return render_template('network.html', data=data)
     
     except Exception as e:
